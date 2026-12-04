@@ -21,7 +21,10 @@ from rasterio.transform import from_origin
 from utils.session import reset_image_state, set_native_resolution
 
 # config params
-WMS_URL = "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution"  # url for ortophomap
+WMS_URLS = [
+    "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/StandardResolution",
+    "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/HighResolution",
+] # urls for ortophomaps
 RES_M = 0.25  # standard res 25 cm/px
 MAX_PX = 4096  # max pxl to avoid wms errors
 HTTP_TIMEOUT = (5, 60)  # (connect, read) in seconds
@@ -80,7 +83,7 @@ def _calc_image_size(w_m: float, h_m: float) -> tuple[int, int]:
     return width, height
 
 
-def _fetch_wms(x_min, y_min, x_max, y_max, width, height,
+def _fetch_wms(x_min, y_min, x_max, y_max, width, height, wms_url: str,
                on_progress=None, on_status=None) -> tuple[bytes | None, str | None]:
     """
     Query the Geoportal WMS GetMap service to retrieve ortophotomap for a given BBOX.
@@ -120,7 +123,7 @@ def _fetch_wms(x_min, y_min, x_max, y_max, width, height,
             # a new session for every attempt
             session = _get_http_session()
             try:
-                with session.get(WMS_URL, params=params, headers=headers,
+                with session.get(wms_url, params=params, headers=headers,
                                  timeout=HTTP_TIMEOUT, stream=True) as resp:
                     ct = resp.headers.get("Content-Type", "").lower()
 
@@ -136,7 +139,7 @@ def _fetch_wms(x_min, y_min, x_max, y_max, width, height,
                         break
 
                     if resp.status_code != 200:
-                        return None, f"Geoportal odpowiedział błędem HTTP {resp.status_code}."
+                        return None, f"Geoportal zwrócił błąd HTTP {resp.status_code}."
 
                     # stream progress in UI
                     total = int(resp.headers.get("Content-Length") or 0)
@@ -236,7 +239,7 @@ def render_map_tab() -> None:
     """
     st.caption(
         "Narysuj prostokąt na mapie i kliknij **Pobierz**. "
-        "Ortofotomapa standardowa (25 cm/px) pokrywa całą Polskę. "
+        "Ortofotomapa pobierana jest w rozdzielczości 25cm/px."
         "Maksymalny obszar: ok. **1024 m × 1024 m** (4096 × 4096 px)."
     )
 
@@ -386,56 +389,59 @@ def render_map_tab() -> None:
         def _on_status(message: str) -> None:
             progress.progress(15, text=message)
 
-        progress.progress(15, text="Pobieranie ortofotomapy standardowej (25 cm/px)")
-        raw_bytes, error = _fetch_wms(x_min, y_min, x_max, y_max, w_px, h_px, _on_progress, _on_status)
+        img_np = None
+        last_error = None
 
-        if raw_bytes is None:
-            progress.empty()
-            st.error(f"{error}")
-        else:
-            progress.progress(85, text="Wczytywanie i zapis pliku")
+        for wms_url in WMS_URLS:
+            progress.progress(15, text=f"Pobieranie ortofotomapy (25 cm/px)…")
+            raw_bytes, error = _fetch_wms(
+                x_min, y_min, x_max, y_max, w_px, h_px, wms_url, _on_progress, _on_status
+            )
+            if raw_bytes is None:
+                last_error = error
+                continue
+
+            progress.progress(85, text="Wczytywanie obrazu…")
             try:
-                img_np = np.array(Image.open(io.BytesIO(raw_bytes)).convert("RGB"))
+                candidate = np.array(Image.open(io.BytesIO(raw_bytes)).convert("RGB"))
             except Exception as e:
-                progress.empty()
-                st.error(f"Nie można odczytać obrazu: {e}")
-                return
+                last_error = f"Nie można odczytać obrazu: {e}"
+                continue
 
-            if _is_blank(img_np):
-                progress.empty()
-                st.error(
-                    "Geoportal zwrócił pusty obraz. "
-                    "Sprawdź czy zaznaczony obszar leży w Polsce i spróbuj ponownie."
-                )
-                with st.expander("Podgląd (diagnostyka)"):
-                    st.image(img_np, width=600)
+            if not _is_blank(candidate):
+                img_np = candidate
+                break
             else:
-                # align array dimensions if the server adjusted width/height to match aspect ratio
-                if img_np.shape[:2] != (h_px, w_px):
-                    img_np = np.array(
-                        Image.fromarray(img_np).resize((w_px, h_px), Image.BILINEAR)
-                    )
+                last_error = "Geoportal zwrócił pusty obraz (brak pokrycia w obu usługach)."
 
-                geo_bytes = _to_geotiff(img_np, x_min, y_max, RES_M)
-                save_bytes = geo_bytes if geo_bytes is not None else _plain_tiff(img_np)
+        if img_np is None:
+            progress.empty()
+            st.error(last_error or "Nie udało się pobrać ortofotomapy.")
+        else:
+            # align array dimensions if the server adjusted width/height to match aspect ratio
+            if img_np.shape[:2] != (h_px, w_px):
+                img_np = np.array(
+                    Image.fromarray(img_np).resize((w_px, h_px), Image.BILINEAR)
+                )
 
-                # keep the downloaded image to global session state for inference
-                reset_image_state()
-                st.session_state.update({
-                    "img_np":              img_np,
-                    "img_source":          "map",
-                    "source_res":          RES_M,
-                    "_map_native_label":   set_native_resolution(RES_M),
-                    "_map_img_np":         img_np,
-                    "_map_raw_bytes":      save_bytes,
-                    "_map_actual_res":     RES_M,
-                    "_map_caption":        "Ortofotomapa standardowa Geoportalu (25 cm/px)",
-                    "_map_filename":       (
-                        f"ortofoto_{lat_min:.2f}_{lon_min:.2f}_25cm.tiff"
-                    ),
-                })
-                progress.empty()
-                st.rerun()
+            geo_bytes = _to_geotiff(img_np, x_min, y_max, RES_M)
+            save_bytes = geo_bytes if geo_bytes is not None else _plain_tiff(img_np)
+
+            # keep the downloaded image to global session state for inference
+            reset_image_state()
+            st.session_state.update({
+                "img_np": img_np,
+                "img_source": "map",
+                "source_res": RES_M,
+                "_map_native_label": set_native_resolution(RES_M),
+                "_map_img_np": img_np,
+                "_map_raw_bytes": save_bytes,
+                "_map_actual_res": RES_M,
+                "_map_caption": "Ortofotomapa Geoportalu (25 cm/px)",
+                "_map_filename": f"ortofoto_{lat_min:.2f}_{lon_min:.2f}_25cm.tiff",
+            })
+            progress.empty()
+            st.rerun()
 
     # preview of the downloaded image
     if st.session_state.get("_map_img_np") is not None:

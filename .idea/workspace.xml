@@ -5,17 +5,9 @@
   </component>
   <component name="ChangeListManager">
     <list default="true" id="20f39156-6435-44e2-8009-10ca6058d267" name="Changes" comment="">
-      <change afterPath="$PROJECT_DIR$/models/landcover_old/deeplab_best.pth" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/models/landcover_old/segformer_best.pth" afterDir="false" />
-      <change afterPath="$PROJECT_DIR$/models/landcover_old/unet_best.pth" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app.py" beforeDir="false" afterPath="$PROJECT_DIR$/app.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/models/landcover/deeplab_best.pth" beforeDir="false" afterPath="$PROJECT_DIR$/models/landcover/deeplab_best.pth" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/models/landcover/segformer_best.pth" beforeDir="false" afterPath="$PROJECT_DIR$/models/landcover/segformer_best.pth" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/models/landcover/unet_best.pth" beforeDir="false" afterPath="$PROJECT_DIR$/models/landcover/unet_best.pth" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/report.html" beforeDir="false" afterPath="$PROJECT_DIR$/report.html" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/tests/test_inference.py" beforeDir="false" afterPath="$PROJECT_DIR$/tests/test_inference.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/utils/inference.py" beforeDir="false" afterPath="$PROJECT_DIR$/utils/inference.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/components/map_tab.py" beforeDir="false" afterPath="$PROJECT_DIR$/components/map_tab.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pages/segmentation.py" beforeDir="false" afterPath="$PROJECT_DIR$/pages/segmentation.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -104,7 +96,7 @@
       <workItem from="1792784573507" duration="8328000" />
       <workItem from="1794344004469" duration="5595000" />
       <workItem from="1794770160013" duration="9679000" />
-      <workItem from="1795644510174" duration="12136000" />
+      <workItem from="1795644510174" duration="18338000" />
     </task>
     <servers />
   </component>

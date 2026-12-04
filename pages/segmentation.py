@@ -267,21 +267,28 @@ with active_container:
     current_params = f"{selected_models}_{selected_res}"
     if st.session_state.get("last_params") != current_params:
         st.session_state.pop("seg_results", None)
+        st.session_state['seg_running'] = False
         st.session_state["last_params"] = current_params
 
-    # start button logic - disabled while the selection is invalid
-    if st.button("Uruchom segmentację", type="primary",
-                 disabled=bool(blockers)):
-        st.session_state["seg_running"] = True
-        st.session_state.pop("seg_results", None)
-
     if blockers:
-        # invalid selection: make sure nothing keeps "running" and there is no older result
         st.session_state["seg_running"] = False
         st.session_state.pop("seg_results", None)
-        st.stop()
 
     running = st.session_state.get("seg_running", False)
+
+    # start button logic - disabled while the selection is invalid or segmentation is running
+    if st.button("Uruchom segmentację", type="primary",
+                 disabled=bool(blockers) or running):
+        st.session_state["seg_running"] = True
+        st.session_state.pop("seg_results", None)
+        st.session_state.pop("_seg_stopped", None)
+        st.rerun()
+
+    if blockers:
+        st.stop()
+
+    if st.session_state.pop("_seg_stopped", False):
+        st.warning("Segmentacja została zatrzymana przez użytkownika.")
 
     # placeholder for the Stop button (only visible during execution)
     stop_button_placeholder = st.empty()
@@ -290,8 +297,8 @@ with active_container:
         with stop_button_placeholder:
             if st.button("Zatrzymaj", type="tertiary"):
                 st.session_state["seg_running"] = False
-                st.warning("Segmentacja została zatrzymana przez użytkownika.")
-                st.stop()
+                st.session_state["_seg_stopped"] = True
+                st.rerun()
 
     # stop execution if not running and no results available
     if not running and "seg_results" not in st.session_state:
@@ -381,6 +388,7 @@ with active_container:
         # clear running flag and remove the stop button immediately after inference
         st.session_state["seg_running"] = False
         stop_button_placeholder.empty()
+        st.rerun()
 
     # render results and export
     if "seg_results" in st.session_state:
