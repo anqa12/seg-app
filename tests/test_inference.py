@@ -2,7 +2,7 @@ import pytest
 import torch
 import torch.nn as nn
 import numpy as np
-from utils.inference import tile_layout, _align_to_32, predict, check_rescale
+from utils.inference import tile_layout, rescale, predict, check_rescale
 from utils.config import NUM_CLASSES
 
 
@@ -19,13 +19,12 @@ class DummyModel(nn.Module):
         return torch.randn(B, NUM_CLASSES, H, W).to(self.dummy_param.device)
 
 
-# round to multiple of 32
-def test_align_to_32():
-    assert _align_to_32(10) == 32
-    assert _align_to_32(31) == 32
-    assert _align_to_32(33) == 32
-    assert _align_to_32(48) == 64  # 48/32 = 1.5 -> int(1.5 + 0.5) * 32 = 64
-    assert _align_to_32(60) == 64
+# rescale preserves aspect ratio without rounding to multiples of 32
+def test_rescale_preserves_aspect_ratio():
+    img = np.zeros((100, 200, 3), dtype=np.uint8)
+    rescaled = rescale(img, scale=0.5)
+
+    assert rescaled.shape == (50, 100, 3)
 
 
 # cut the image with overlap = 0
@@ -48,43 +47,38 @@ def test_tile_layout_with_overlap():
     assert xs == [0, 32, 36]
 
 
-# img smaller than tile size (automatically rescaled to the smalest posiible multiple of 32
+# img smaller than tile size -> single tile starting at (0, 0), padded in predict()
 def test_tile_layout_image_smaller_than_tile():
-    # img 50x50, tile 128x128
     tile_size, ys, xs = tile_layout(H=50, W=50, tile_size=128, overlap=0.0)
 
-    assert tile_size == 32
-    # tile = 32px, so stride is 32, first 0..32, second 18..50
-    assert ys == [0, 18]
-    assert xs == [0, 18]
-
-
-# do not allow images smaller than 32x32
-def test_tile_layout_too_small_image():
-    tile_size, ys, xs = tile_layout(H=20, W=20, tile_size=64, overlap=0.0)
-
-    assert tile_size == 0
-    assert ys == []
-    assert xs == []
+    assert tile_size == 128
+    assert ys == [0]
+    assert xs == [0]
 
 
 # do not allow upsample from lower res img to higher res img
-def test_check_rescale():
+def test_check_rescale_no_upsample():
     is_valid, reason = check_rescale((500, 500), 4.0)
 
     assert is_valid is False
     assert "powiększanie" in reason
 
 
+# do not allow downscaling below MIN_SIDE_PX (32 px)
+def test_check_rescale_too_small():
+    is_valid, reason = check_rescale((100, 100), 0.2)  # -> 20x20 px
+
+    assert is_valid is False
+    assert "za małe" in reason
+
+
 # test combining tiles back together without gaussian func
 def test_predict_without_voting():
     model = DummyModel()
-    # img
     img_np = np.zeros((100, 100, 3), dtype=np.uint8)
 
     result = predict(model, img_np, tile_size=64, overlap=0.0, use_voting=False)
 
-    # check if the size is back 100x100
     assert result is not None
     assert result.shape == (100, 100)
     assert result.dtype == np.uint8
@@ -100,4 +94,16 @@ def test_predict_with_gaussian_voting():
 
     assert result is not None
     assert result.shape == (150, 150)
+    assert result.dtype == np.uint8
+
+
+# test mirror padding + cropping back for an image smaller than tile_size
+def test_predict_image_smaller_than_tile():
+    model = DummyModel()
+    img_np = np.zeros((50, 70, 3), dtype=np.uint8)
+
+    result = predict(model, img_np, tile_size=128, overlap=0.5, use_voting=True)
+
+    assert result is not None
+    assert result.shape == (50, 70)
     assert result.dtype == np.uint8

@@ -24,26 +24,22 @@ def _get_window(tile_size: int) -> np.ndarray:
     return _GAUSS_CACHE[tile_size]
 
 
-def _align_to_32(size: float) -> int:
-    """Rounds a side length to the NEAREST multiple of 32 (never below 32)."""
-    return max(32, int(size / 32 + 0.5) * 32)
-
-
 def rescale(img: np.ndarray, scale: float) -> np.ndarray:
-    """Rescales the image and aligns each side to a multiple of 32."""
+    """Rescales the image preserving aspect ratio"""
+    if abs(scale - 1.0) < 1e-6:
+        return img
     H, W = img.shape[:2]
-    return cv2.resize(img, (_align_to_32(W * scale), _align_to_32(H * scale)), interpolation=cv2.INTER_AREA)
+    new_w = max(1, round(W * scale))
+    new_h = max(1, round(H * scale))
+    return cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
 
 # smallest side (in px) the image may have after downscaling
 MIN_SIDE_PX = 32
 
-# largest change of a side (0.10 = 10 %) allowed when it is aligned to a multiple of 32
-MAX_STRETCH_FRACTION = 0.10
-
 
 def check_rescale(img_shape: tuple, scale: float) -> tuple[bool, str]:
-    """Checks whether the image can be rescaled by `scale` without being deformed."""
+    """Checks whether the image can be rescaled by `scale`."""
     if scale > 1.05:
         return False, (
             "to zdjęcie ma gorszą rozdzielczość niż wybrana, a powiększanie "
@@ -51,41 +47,33 @@ def check_rescale(img_shape: tuple, scale: float) -> tuple[bool, str]:
         )
 
     H, W = img_shape[:2]
-    H_s, W_s = H * scale, W * scale
+    H_s, W_s = round(H * scale), round(W * scale)
 
-    if min(int(H_s), int(W_s)) < MIN_SIDE_PX:
+    if min(H_s, W_s) < MIN_SIDE_PX:
         return False, (
             f"to zdjęcie jest za małe na taką rozdzielczość — po przeliczeniu miałoby tylko "
-            f"{int(W_s)} × {int(H_s)} px, a model potrzebuje co najmniej {MIN_SIDE_PX} px na bok."
+            f"{W_s} × {H_s} px, a minimum to {MIN_SIDE_PX} px na bok."
         )
 
-    # how much the sides change when aligned to a multiple of 32 (worst of the two)
-    stretch = max(abs(_align_to_32(H_s) / H_s - 1), abs(_align_to_32(W_s) / W_s - 1))
-    if stretch > MAX_STRETCH_FRACTION:
-        return False, (
-            f"po przeliczeniu zdjęcie miałoby {int(W_s)} × {int(H_s)} px, a model wymaga wymiarów "
-            f"podzielnych przez 32 — dopasowanie rozciągnęłoby obraz o {stretch:.0%} i pogorszyło wynik."
-        )
     return True, ""
 
 
 def tile_layout(H: int, W: int, tile_size: int, overlap: float) -> tuple[int, list[int], list[int]]:
     """
-    Work out how predict() cuts an H x W image into tiles.
+    Computes tile start coordinates for an H x W image.
+    Assumes images smaller than `tile_size` will be mirror-padded to at least `tile_size`.
     """
-    tile_size = (min(tile_size, H, W) // 32) * 32
-    if tile_size <= 0:
-        return 0, [], []
-
+    H_eff = max(H, tile_size)
+    W_eff = max(W, tile_size)
     stride = max(1, int(tile_size * (1 - overlap)))
 
     def get_coords(length):
         coords = list(range(0, length - tile_size + 1, stride))
         if not coords or coords[-1] + tile_size < length:
-            coords.append(max(0, length - tile_size))
+            coords.append(length - tile_size)
         return coords
 
-    return tile_size, get_coords(H), get_coords(W)
+    return tile_size, get_coords(H_eff), get_coords(W_eff)
 
 
 def predict(

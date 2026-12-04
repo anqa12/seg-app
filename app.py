@@ -21,7 +21,7 @@ PREVIEW_MASK_PATH: Path = Path("assets/preview_mask.png")
 PREVIEW_IMAGE_PATH: Path = Path("assets/preview_img.jpg")
 
 
-# gray placeholder for image
+# placeholder for image
 def _placeholder(text: str) -> str:
     return (
         '<div style="aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;'
